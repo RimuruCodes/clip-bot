@@ -1,0 +1,14 @@
+faster-whisper>=1.0.3
+ffmpeg-python>=0.2.0
+pyyaml>=6.0.1
+google-genai>=1.0.0
+
+# YouTube upload (publish.py only — not needed to run the clip pipeline)
+google-api-python-client>=2.190.0
+google-auth-oauthlib>=1.2.0
+requests>=2.31.0        # TikTok Content Posting API
+python-dotenv>=1.0.1
+
+# Alternative transcription backend — install this instead (or alongside) and set
+# transcription.backend: "openai-whisper" in config.yaml to use it.
+# openai-whisper>=20231117

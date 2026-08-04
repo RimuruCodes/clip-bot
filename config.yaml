@@ -1,0 +1,110 @@
+transcription:
+  backend: "faster-whisper"   # "faster-whisper" or "openai-whisper"
+  model: "base"                # tiny, base, small, medium, large-v3
+  device: "auto"                # auto, cpu, cuda
+  compute_type: "int8"          # faster-whisper only
+  language: null                # null = auto-detect
+
+selection:
+  min_clip_seconds: 30
+  max_clip_seconds: 90
+  min_candidates: 5
+  max_candidates: 8
+  llm_model: "gemini-2.0-flash"   # Gemini has a free tier; get a key at aistudio.google.com
+
+video:
+  output_width: 1080
+  output_height: 1920
+  fps: 30
+  codec: "libx264"
+  video_bitrate: "8M"
+  audio_bitrate: "192k"
+
+caption_style:
+  font_family: "Anton"            # must match a font in assets/fonts/ (Anton, Bebas Neue, Archivo Black) or a system font
+  font_size: 110
+  font_color: "&H00FFFFFF"         # ASS format &HAABBGGRR, white
+  outline_color: "&H00000000"      # black
+  outline_width: 6
+  background_box:
+    enabled: false                  # opaque box behind the text instead of an outline
+    color: "&H00000000"             # box fill color (alpha byte ignored; opacity below controls transparency)
+    opacity: 0.5                     # 0.0 = fully transparent, 1.0 = fully opaque
+  position: "bottom-third"           # bottom-third, center, top-third
+  animation: "word_by_word"           # static (chunked phrases) or word_by_word (one word at a time)
+
+sound:
+  background_music:
+    enabled: true
+    active: "instrumental_halalbeats"          # which entry in library below is used
+    library:
+      instrumental_halalbeats: "assets/sfx/Where_you_are_Nasheed_Instrumental_Vocals__Drum-HalalBeats.mp3"
+      calm_humming: "assets/sfx/utomp3.com_-_Calm_Humming_Islamic_Nasheed_ORIGINAL.mp3"
+      la_ilaha_illallah: "assets/sfx/utomp3.com_-_La_Ilaha_IllAllah__Nasheed_For_Muslim_Warriors.mp3"
+      ya_adheeman_bukhatir: "assets/sfx/y2mate.com_-_Nasheed_Ya_Adheeman__Ahmed_Bukhatir_________Arabic_Music_Video.mp3"
+      unnamed_track: "assets/sfx/utomp3.com_-___________.mp3"   # title was lost in the original download, rename the file + this key once you know what it is
+    volume: 0.08                              # linear gain multiplier; keep low so speech stays dominant
+  sfx_on_cut:
+    enabled: false
+    path: "assets/sfx/whoosh.mp3"             # fill in a short sting/whoosh/etc. before enabling
+
+# Uploading is a SEPARATE command (`python publish.py`), never part of the main
+# pipeline — review_queue stays a human gate. Nothing is uploaded unless you
+# have set "approved": true in that clip's .json.
+publishing:
+  enabled: true                     # master switch; must be true to upload anything
+  privacy_status: "public"           # private | unlisted | public. NOTE: until the
+                                     # project passes YouTube's API compliance audit,
+                                     # uploads may be forced private regardless of this.
+  require_approved: true             # skip clips whose .json still has approved: false
+  require_safe_flag: true            # skip clips flagged needs_human_review
+  max_per_day: 6                     # hard cap in any rolling 24h. YouTube's default
+                                     # API quota is 10,000 units/day and each upload
+                                     # costs 1,600, so ~6/day is the real ceiling
+                                     # regardless of what you put here.
+  min_hours_between: 0.5             # 30 min apart = 2 per hour
+  category_id: "22"                  # 22 = People & Blogs
+  made_for_kids: false
+  title_suffix: " #shorts"
+  tags: []
+  after_publish: "move"              # move | leave | delete — what to do with a clip
+                                     # (and its .json) once it is safely uploaded
+  published_dir: "published"         # where "move" puts it
+  client_secrets_file: "client_secrets.json"     # OAuth client from Google Cloud Console
+  token_file: ".youtube_token.json"               # cached login, created on first run
+  state_file: ".published.json"                   # upload history, prevents double-posting
+
+# TikTok — separate command: `python publish_tiktok.py`
+# Credentials belong in .env (TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET).
+tiktok:
+  enabled: true
+  mode: "draft"                      # draft | direct
+                                     #   draft  = lands in your TikTok inbox, you post it
+                                     #            from the app. Works with an unaudited app.
+                                     #   direct = posts to your profile. Needs TikTok's app
+                                     #            audit; until then privacy is forced SELF_ONLY.
+  privacy_level: "SELF_ONLY"         # SELF_ONLY | MUTUAL_FOLLOW_FRIENDS | FOLLOWER_OF_CREATOR | PUBLIC_TO_EVERYONE
+  require_approved: true             # same gates as YouTube
+  require_safe_flag: true
+  max_per_day: 6
+  min_hours_between: 0.5
+  disable_comment: false
+  disable_duet: false
+  disable_stitch: false
+  redirect_uri: "http://127.0.0.1:8080/callback"   # must match your TikTok app settings exactly
+  token_file: ".tiktok_token.json"
+  state_file: ".published_tiktok.json"
+
+# What happens to a source video once it has been clipped successfully.
+# Only runs after ALL stages succeed — a failed video stays in input/ so you
+# can fix the problem and re-run it.
+input_handling:
+  when_done: "move"                 # move | leave | delete
+  processed_dir: "processed"        # where "move" puts it; subfolder structure is preserved
+
+paths:
+  input_dir: "input"
+  transcripts_dir: "transcripts"
+  clips_dir: "clips"
+  review_queue_dir: "review_queue"
+  companions_dir: "companions_clips"
