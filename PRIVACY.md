@@ -57,4 +57,4 @@ than its operator.
 
 ## Contact
 
-olamidealamin729@gmail.com
+thecompanions0@gmail.com

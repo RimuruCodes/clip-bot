@@ -72,31 +72,76 @@ def _credentials(cfg: dict) -> tuple[str, str]:
 
 # -------------------------------------------------------------------- auth --
 
-class _CallbackHandler(BaseHTTPRequestHandler):
-    code: str | None = None
-    state: str | None = None
+def parse_code_from_redirect(pasted: str, expected_state: str) -> str:
+    """Pulls ?code= out of the URL the browser landed on after authorising."""
+    pasted = pasted.strip().strip('"').strip("'")
+    if not pasted:
+        raise TikTokError("nothing pasted")
 
-    def do_GET(self):  # noqa: N802 - required name
-        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-        _CallbackHandler.code = (params.get("code") or [None])[0]
-        _CallbackHandler.state = (params.get("state") or [None])[0]
+    params = urllib.parse.parse_qs(urllib.parse.urlparse(pasted).query)
+
+    error = (params.get("error") or [None])[0]
+    if error:
+        description = (params.get("error_description") or [""])[0]
+        raise TikTokError(f"TikTok refused authorisation: {error} {description}".strip())
+
+    code = (params.get("code") or [None])[0]
+    if not code:
+        raise TikTokError(
+            "no ?code= found in that URL. Paste the FULL address bar contents from "
+            "after you approved access, not the page you started on."
+        )
+
+    returned_state = (params.get("state") or [None])[0]
+    if returned_state != expected_state:
+        raise TikTokError("OAuth state mismatch — aborting rather than trusting that response")
+
+    return urllib.parse.unquote(code)
+
+
+class _CallbackHandler(BaseHTTPRequestHandler):
+    """Catches TikTok's redirect when redirect_uri points at localhost."""
+
+    query: str | None = None
+
+    def do_GET(self):  # noqa: N802 - name required by BaseHTTPRequestHandler
+        _CallbackHandler.query = urllib.parse.urlparse(self.path).query
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        ok = _CallbackHandler.code is not None
-        body = "Authorised. You can close this tab." if ok else "Authorisation failed."
-        self.wfile.write(f"<html><body><h3>{body}</h3></body></html>".encode())
+        self.wfile.write(b"<html><body><h3>Authorised. You can close this tab.</h3></body></html>")
 
-    def log_message(self, *args):  # silence the default stderr logging
+    def log_message(self, *args):  # silence default stderr logging
         return
+
+
+def _is_loopback(redirect_uri: str) -> bool:
+    host = urllib.parse.urlparse(redirect_uri).hostname or ""
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
+def _await_redirect_locally(redirect_uri: str) -> str:
+    """Serves one request on the loopback port and returns its query string."""
+    parsed = urllib.parse.urlparse(redirect_uri)
+    port = parsed.port or 80
+    _CallbackHandler.query = None
+    server = HTTPServer((parsed.hostname or "127.0.0.1", port), _CallbackHandler)
+    try:
+        server.handle_request()
+    finally:
+        server.server_close()
+    if not _CallbackHandler.query:
+        raise TikTokError("no redirect received from TikTok")
+    return f"{redirect_uri}?{_CallbackHandler.query}"
 
 
 def _run_oauth_flow(cfg: dict, scopes: list[str]) -> dict[str, Any]:
     import requests
 
     client_key, client_secret = _credentials(cfg)
-    redirect_uri = cfg.get("redirect_uri", "http://127.0.0.1:8080/callback")
-    parsed = urllib.parse.urlparse(redirect_uri)
+    redirect_uri = cfg.get("redirect_uri", "")
+    if not redirect_uri:
+        raise TikTokError("tiktok.redirect_uri is not set in config.yaml")
 
     verifier = secrets.token_urlsafe(64)[:128]
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -111,21 +156,27 @@ def _run_oauth_flow(cfg: dict, scopes: list[str]) -> dict[str, Any]:
         "code_challenge": challenge,
         "code_challenge_method": "S256",
     })
+    auth_link = f"{AUTH_URL}?{query}"
 
-    print("Opening TikTok authorisation in your browser...")
-    print(f"  If it does not open, visit:\n  {AUTH_URL}?{query}")
-    webbrowser.open(f"{AUTH_URL}?{query}")
+    print("\nOpening TikTok authorisation in your browser...")
+    print(f"  If it does not open, visit:\n  {auth_link}\n")
+    try:
+        webbrowser.open(auth_link)
+    except Exception:
+        pass
 
-    _CallbackHandler.code = None
-    _CallbackHandler.state = None
-    server = HTTPServer((parsed.hostname or "127.0.0.1", parsed.port or 8080), _CallbackHandler)
-    server.handle_request()
-    server.server_close()
+    # TikTok requires a loopback redirect for Desktop apps, which this program
+    # can catch directly. If a non-loopback URI is registered instead, fall back
+    # to having the operator paste the redirected address in.
+    if _is_loopback(redirect_uri):
+        print(f"  Waiting for TikTok to redirect to {redirect_uri} ...")
+        landed = _await_redirect_locally(redirect_uri)
+    else:
+        print(f"  After approving, your browser lands on {redirect_uri}?code=...")
+        print("  (that page may look blank or 404 — that is fine)")
+        landed = input("\n  Paste the FULL address bar contents here: ")
 
-    if _CallbackHandler.code is None:
-        raise TikTokError("no authorisation code received from TikTok")
-    if _CallbackHandler.state != expected_state:
-        raise TikTokError("OAuth state mismatch — aborting rather than trusting the response")
+    code = parse_code_from_redirect(landed, expected_state)
 
     response = requests.post(
         TOKEN_URL,
@@ -133,7 +184,7 @@ def _run_oauth_flow(cfg: dict, scopes: list[str]) -> dict[str, Any]:
         data={
             "client_key": client_key,
             "client_secret": client_secret,
-            "code": _CallbackHandler.code,
+            "code": code,
             "grant_type": "authorization_code",
             "redirect_uri": redirect_uri,
             "code_verifier": verifier,

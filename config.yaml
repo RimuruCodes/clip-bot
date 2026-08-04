@@ -91,7 +91,10 @@ tiktok:
   disable_comment: false
   disable_duet: false
   disable_stitch: false
-  redirect_uri: "http://127.0.0.1:8080/callback"   # must match your TikTok app settings exactly
+  # Must match your TikTok app's registered Redirect URI exactly. TikTok wants a
+  # loopback host for Desktop apps. A loopback URI is caught automatically; any
+  # other URI falls back to pasting the redirected address into the terminal.
+  redirect_uri: "https://github.com/RimuruCodes/clip-bot"
   token_file: ".tiktok_token.json"
   state_file: ".published_tiktok.json"
 

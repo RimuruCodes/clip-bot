@@ -47,4 +47,4 @@ These terms may be updated. Continued use after a change constitutes acceptance.
 
 ## Contact
 
-olamidealamin729@gmail.com
+thecompanions0@gmail.com
